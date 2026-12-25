@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+.deriv_cache.json
+.last_alert_state.json
+btc_usd_log.json
+gate.log
+.env
+
