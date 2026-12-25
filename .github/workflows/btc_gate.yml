@@ -1,0 +1,41 @@
+name: BTC-USD 4H Trade Gate (Backup)
+
+on:
+  schedule:
+    - cron: '5 0,4,8,12,16,20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Restore alert deduplication cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            .last_alert_state.json
+            .deriv_cache.json
+          key: btc-gate-state-${{ github.run_id }}
+          restore-keys: |
+            btc-gate-state-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run BTC/USD gate
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: python btc_usd_gate.py --account 10000 --risk 0.01 --mode auto
