@@ -1,5 +1,6 @@
 import json
 import os
+import urllib.error
 import urllib.request
 
 STATE_FILE = ".last_alert_state.json"
@@ -28,9 +29,7 @@ def notify_telegram(
 ) -> dict:
     """Send Telegram alert on EXECUTE (or when force_test=True), deduplicated per candle."""
     bot_token = os.getenv("TG_BOT_TOKEN", "").strip()
-
     chat_id = os.getenv("TG_CHAT_ID", "").strip()
-
 
     if not force_test and verdict.get("verdict") != "EXECUTE":
         return {"sent": False, "reason": "verdict_is_stand_down"}
@@ -50,15 +49,15 @@ def notify_telegram(
     prefix = f"TEST ALERT{tag_str}" if force_test else f"BTC/USD EXECUTE{tag_str}"
 
     text = (
-        f"*{prefix}*\n"
-        f"Regime: *{setup['trend_1d']}* ({setup['mode']})\n"
-        f"Side: *{setup['side']}*\n"
-        f"Entry: `{setup['entry']:.2f}`\n"
-        f"Stop: `{setup['stop']:.2f}`\n"
-        f"TP1 (2R): `{setup['tp1']:.2f}` | TP2: `{setup['tp2']:.2f}`\n"
-        f"Size: `{gate['position_units']} BTC` (`${gate['notional_usd']}`)\n"
-        f"Breakeven WR: `{gate['breakeven_win_rate']}%`\n"
-        f"Funding: `{derivs.get('funding_rate')}` | Taker: `{derivs.get('taker_buy_sell_ratio')}`\n"
+        f"{prefix}\n"
+        f"Regime: {setup['trend_1d']} ({setup['mode']})\n"
+        f"Side: {setup['side']}\n"
+        f"Entry: {setup['entry']:.2f}\n"
+        f"Stop: {setup['stop']:.2f}\n"
+        f"TP1 (2R): {setup['tp1']:.2f} | TP2: {setup['tp2']:.2f}\n"
+        f"Size: {gate['position_units']} BTC (${gate['notional_usd']})\n"
+        f"Breakeven WR: {gate['breakeven_win_rate']}%\n"
+        f"Funding: {derivs.get('funding_rate')} | Taker: {derivs.get('taker_buy_sell_ratio')}\n"
         f"Reason: {setup['reason']}"
     )
 
@@ -66,12 +65,15 @@ def notify_telegram(
     payload = json.dumps({
         "chat_id": chat_id,
         "text": text,
-        "parse_mode": "Markdown",
     }).encode("utf-8")
 
     req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        ok = 200 <= resp.status < 300
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            ok = 200 <= resp.status < 300
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Telegram HTTP {exc.code}: {body}") from exc
 
     if ok and not force_test:
         _mark_alerted(dedup_key)
