@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '5 0,4,8,12,16,20 * * *'
   workflow_dispatch:
+    inputs:
+      test_alert:
+        description: 'Send a one-time test Telegram alert'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,4 +44,5 @@ jobs:
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-        run: python btc_usd_gate.py --account 10000 --risk 0.01 --mode auto
+          TEST_ALERT_FLAG: ${{ inputs.test_alert && '--test-alert' || '' }}
+        run: python btc_usd_gate.py --account 10000 --risk 0.01 --mode auto $TEST_ALERT_FLAG
