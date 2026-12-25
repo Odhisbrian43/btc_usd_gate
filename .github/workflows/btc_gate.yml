@@ -12,7 +12,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   run-gate:
@@ -27,22 +27,71 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Restore alert deduplication cache
-        uses: actions/cache@v5
-        with:
-          path: |
-            .last_alert_state.json
-            .deriv_cache.json
-          key: btc-gate-state-${{ github.run_id }}
-          restore-keys: |
-            btc-gate-state-
-
       - name: Install dependencies
         run: pip install -r requirements.txt
+
+      - name: Restore state files from state branch
+        run: |
+          STATE_BRANCH="state"
+          rm -rf .state_repo
+          if git ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
+            git clone --depth 1 --branch "$STATE_BRANCH" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .state_repo
+            for f in btc_usd_log.json .last_alert_state.json .deriv_cache.json; do
+              if [ -f ".state_repo/$f" ]; then
+                cp ".state_repo/$f" "./$f"
+              fi
+            done
+          else
+            echo "Remote branch '$STATE_BRANCH' does not exist yet; starting fresh."
+          fi
 
       - name: Run BTC/USD gate
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-          TEST_ALERT_FLAG: ${{ inputs.test_alert && '--test-alert' || '' }}
-        run: python btc_usd_gate.py --account 10000 --risk 0.01 --mode auto $TEST_ALERT_FLAG
+          ALERT_TAG: BACKUP
+        run: |
+          if [ "${{ inputs.test_alert }}" = "true" ]; then
+            python btc_usd_gate.py --account 10000 --risk 0.01 --mode auto --test-alert
+          else
+            python btc_usd_gate.py --account 10000 --risk 0.01 --mode auto
+          fi
+
+      - name: Commit and push updated state to state branch
+        run: |
+          STATE_BRANCH="state"
+          REMOTE_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+
+          rm -rf .state_repo
+          if git ls-remote --exit-code --heads origin "$STATE_BRANCH" >/dev/null 2>&1; then
+            git clone --depth 1 --branch "$STATE_BRANCH" "$REMOTE_URL" .state_repo
+          else
+            mkdir -p .state_repo
+            git -C .state_repo init -b "$STATE_BRANCH"
+            git -C .state_repo remote add origin "$REMOTE_URL"
+          fi
+
+          copied=0
+          for f in btc_usd_log.json .last_alert_state.json .deriv_cache.json; do
+            if [ -f "./$f" ]; then
+              cp "./$f" ".state_repo/$f"
+              copied=1
+            fi
+          done
+
+          if [ "$copied" -eq 0 ]; then
+            echo "No state files generated; skipping commit."
+            exit 0
+          fi
+
+          git -C .state_repo config user.name "github-actions[bot]"
+          git -C .state_repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C .state_repo add btc_usd_log.json .last_alert_state.json .deriv_cache.json 2>/dev/null || true
+
+          if git -C .state_repo diff --cached --quiet; then
+            echo "No state changes to commit."
+            exit 0
+          fi
+
+          git -C .state_repo commit -m "chore: update 4H gate state [skip ci]"
+          git -C .state_repo push -u origin "$STATE_BRANCH"
