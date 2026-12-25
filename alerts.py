@@ -27,8 +27,10 @@ def notify_telegram(
     force_test: bool = False,
 ) -> dict:
     """Send Telegram alert on EXECUTE (or when force_test=True), deduplicated per candle."""
-    bot_token = os.getenv(9108897617:AAEShmurLwLdwqLRsAfH5TJdLHEL45p0z6k", "").strip()
-    chat_id = os.getenv("851328802", "").strip()
+    bot_token = os.getenv("TG_BOT_TOKEN", "").strip()
+
+    chat_id = os.getenv("TG_CHAT_ID", "").strip()
+
 
     if not force_test and verdict.get("verdict") != "EXECUTE":
         return {"sent": False, "reason": "verdict_is_stand_down"}
